@@ -1,0 +1,334 @@
+name: Wavestream film Release Radar
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/film_radar.yml]
+  schedule:
+    - cron: '17 */3 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: film-radar
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: Telugu
+            slug: telugu
+          - language: Tamil
+            slug: tamil
+          - language: Hindi
+            slug: hindi
+    env:
+      RELEASE_LANGUAGE: ${{ matrix.language }}
+
+    steps:
+      - name: Read all Apple Best New Songs and select film tracks
+        shell: python
+        run: |
+          from pathlib import Path
+          source = r'''
+          import json,re,time,subprocess,unicodedata,os
+          from pathlib import Path
+          from datetime import date,datetime
+          from zoneinfo import ZoneInfo
+          from urllib.parse import urlencode
+          from collections import Counter
+          from datetime import timedelta
+          import io,zipfile,html
+          lang=os.environ["RELEASE_LANGUAGE"]
+          today=datetime.now(ZoneInfo('Asia/Kolkata')).date()
+          try: start=today.replace(year=today.year-1)
+          except ValueError:start=today.replace(year=today.year-1,day=28)
+          last={}
+          errors=[]
+
+          def get(key,url,data=None):
+           p=Path('tmp')/(key if len(key.encode())<200 else 'cache_'+__import__('hashlib').sha256(key.encode()).hexdigest())
+           p.parent.mkdir(exist_ok=True)
+           if p.exists():return json.loads(p.read_text())
+           for i in range(2):
+            k=data is None
+            time.sleep(max(0,last.get(k,0)+(3.25 if k else 1.1)-time.monotonic()))
+            last[k]=time.monotonic()
+            try:
+             out=subprocess.check_output(['curl','-fsS','--max-time','18',url]+([] if k else ['-H','Content-Type: application/json','--data',json.dumps(data)]))
+             result=json.loads(out)
+             if ('results' if k else 'contents') not in result:raise ValueError(key)
+             p.write_bytes(out)
+             return result
+            except Exception as e:print('retry',key,type(e).__name__,flush=True)
+           errors.append(key)
+           return {}
+          markers={'Telugu':r'(?i)\btelugu\b|[ఀ-౿]','Tamil':r'(?i)\btamil\b|[஀-௿]','Hindi':r'(?i)\b(hindi|bollywood)\b|[ऀ-ॿ]'}
+          te=markers[lang]
+          foreign='|'.join('(?:'+v.replace('(?i)','')+')' for k,v in markers.items() if k!=lang)+r'|\b(malayalam|kannada|punjabi|marathi|bengali|english|odia|multilingual|bhojpuri|gujarati)\b|[ಀ-ൿ]'
+          foreign='(?i)'+foreign
+          blocked=r'(?i)\b(remix\w*|folk|devotional|worship|bhajan|cover\w*|reissue|remaster\w*|re-release|private|hits|jukebox|compilation|tribute|karaoke|indie|independent|short film|series|lofi|unofficial|fan made|deluxe|background score|bgm|dialogues?)\b'
+          film_evidence=r'(?i)(motion picture|original film|original movie|original) soundtrack|\(from [“"\']'
+          def film_name(t):
+           m=re.search(r'(?i)\(from [“"\']([^”"\']+)',t)
+           return m.group(1) if m else clean(t)
+          def clean(t):
+           return re.sub(r'(?i)\s*(?:[(\[][^)\]]*(?:soundtrack|telugu|tamil|hindi|from [“"\'])[^)\]]*[)\]]|[- ]+(?:telugu|tamil|hindi|ep|ost|single)\b)','',t).strip(' -')
+          def norm(t):
+           t=re.sub(r'(?i) vocals\)',')',t)
+           return ''.join(c for c in unicodedata.normalize('NFC',clean(t).casefold()) if unicodedata.category(c)[0] in 'LMN')
+          def yt(path,key,**kw):
+           return get(key,'https://music.youtube.com/youtubei/v1/'+path+'?prettyPrint=false',dict(context=dict(client=dict(clientName='WEB_REMIX',clientVersion='1.20261201.01.00',gl='IN',hl='en')),**kw))
+          def rows(o):
+           if isinstance(o,list):
+            for v in o:yield from rows(v)
+           elif isinstance(o,dict):
+            if 'musicShelfRenderer' in o:
+             for el in o['musicShelfRenderer'].get('contents',[]):
+              r=el.get('musicResponsiveListItemRenderer',{})
+              cols=[''.join(a['text'] for a in c['musicResponsiveListItemFlexColumnRenderer']['text'].get('runs',[])) for c in r.get('flexColumns',[])]
+              if cols:yield r,cols
+            else:
+             for v in o.values():yield from rows(v)
+          def credits_match(artist,byline):
+           aa=[norm(x) for x in re.split(r',| & | feat\.? | and ',artist,flags=re.I)]
+           by=norm(byline)
+           return any(len(x)>=4 and x in by for x in aa)
+
+          def audio_id(r):
+           # Inspect only playback endpoints belonging to this row, excluding menu alternatives.
+           main=r.get('playlistItemData',{}).get('videoId')
+           play=r.get('overlay',{}).get('musicItemThumbnailOverlayRenderer',{}).get('content',{}).get('musicPlayButtonRenderer',{})
+           endpoints=[r.get('navigationEndpoint',{}),play.get('playNavigationEndpoint',{})]
+           for col in r.get('flexColumns',[])[:1]:
+            endpoints.extend(run.get('navigationEndpoint',{}) for run in col['musicResponsiveListItemFlexColumnRenderer']['text'].get('runs',[]))
+           ids=set()
+           for endpoint in endpoints:
+            watch=endpoint.get('watchEndpoint',{})
+            vid=watch.get('videoId','')
+            if not re.fullmatch(r'[A-Za-z0-9_-]{11}',vid) or (main and vid!=main):continue
+            kind=watch.get('watchEndpointMusicSupportedConfigs',{}).get('watchEndpointMusicConfig',{}).get('musicVideoType')
+            if kind and kind!='MUSIC_VIDEO_TYPE_ATV':return None
+            if kind:ids.add(vid)
+           return next(iter(ids)) if len(ids)==1 else None
+
+          def title_key(title):
+           return norm(re.sub(r'(?i)\s*[(\[]feat(?:uring)?\.?\s+[^)\]]+[)\]]','',title))
+          def rank_audio(t,title,album,c):
+           if len(c)<2:return 0
+           by=' '.join(c[1:])
+           tags=c[0]+' '+by
+           if re.search(foreign,tags) or re.search(blocked,c[0]):return 0
+           if not credits_match(t['artistName'],by):return 0
+           key=title_key(title)
+           hit=title_key(c[0])
+           sameFilm=len(norm(album))>=3 and norm(album) in ''.join(x for x in tags.casefold() if x.isalnum())
+           length=re.search(r'(\d+):(\d{2})\s*$',by)
+           seconds=t.get('trackTimeMillis',0)/1000
+           timed=bool(seconds and length and abs(int(length[1])*60+int(length[2])-seconds)<=3)
+           credits={norm(x) for x in re.split(r',| & | feat\.? | and ',t['artistName'],flags=re.I)}
+           overlap=sum(1 for x in credits if len(x)>=4 and x in norm(by))
+           if hit!=key:
+            if not (sameFilm and (timed or overlap>=3) and key.endswith('song') and len(hit)>=4 and hit==key[:-4]):return 0
+           return 1+8*sameFilm+4*bool(re.search(te,tags))+2*timed+overlap
+          def audio_song(t):
+           title=clean(t['trackName'])
+           album=film_name(t.get('collectionName',''))
+           artist=t['artistName']
+           # Search music catalogue Songs, not video results; confirm title, film or artist identity.
+           queries=[title+' '+album+' '+lang,t['trackName']]
+           if str(t['trackId']) in room_songs:
+            queries.append(title+' '+artist.split(',')[0])
+            queries.append(title+' '+album.replace('#','')+' '+artist.split(',')[0].split(' & ')[0])
+           for index,q in enumerate(dict.fromkeys(queries)):
+            key='songq'+str(t['trackId'])+'_'+str(index)
+            result=yt('search',key,query=q,params='EgWKAQIIAWoKEAkQChAFEAMQBA==')
+            matches={}
+            debug=[]
+            for r,c in rows(result):
+             if len(c)<2:continue
+             if len(debug)<2:debug.append([c[0][:90],c[1][:100],bool(audio_id(r))])
+             confidence=rank_audio(t,title,album,c)
+             if not confidence:continue
+             vid=audio_id(r)
+             if vid:matches[vid]=max(confidence,matches.get(vid,0))
+            if matches:
+             highest=max(matches.values())
+             best=[v for v,c in matches.items() if c==highest]
+             if len(best)==1:
+              return dict(id=best[0],title=title,artist=artist,album=album,releaseDate=t['releaseDate'][:10],language=lang,audio=True,artworkUrl=t['artworkUrl100'].replace('100x100bb','600x600bb'))
+
+            print('Candidates',title,t.get('trackTimeMillis'),debug,flush=True)
+           return album_audio(t)
+
+          ROOMS={
+           'Telugu':('https://music.apple.com/in/room/6503453819','https://music.apple.com/in/room/6503453820'),
+           'Tamil':('https://music.apple.com/in/room/6503398800','https://music.apple.com/in/room/6503398801'),
+           'Hindi':('https://music.apple.com/in/room/6503400181','https://music.apple.com/in/room/6503400182')}
+          def playlist_ids(document):
+           document=html.unescape(document).replace('\\/','/').replace('\\u0026','&')
+           found=list(re.findall(r'(?:[?&]i=|/song/[^/"? ]+/)([0-9]{6,})',document))
+           def walk(obj):
+            if isinstance(obj,dict):
+             if obj.get('type') in ('songs','song') and str(obj.get('id','')).isdigit():found.append(str(obj['id']))
+             if obj.get('kind')=='song' and str(obj.get('trackId','')).isdigit():found.append(str(obj['trackId']))
+             for k in ('songId','trackId'):
+              if str(obj.get(k,'')).isdigit():found.append(str(obj[k]))
+             for value in obj.values():walk(value)
+            elif isinstance(obj,list):
+             for value in obj:walk(value)
+           for script in re.findall(r'<script[^>]*>(.*?)</script>',document,flags=re.S|re.I):
+            try: walk(json.loads(script))
+            except (ValueError,TypeError):continue
+           return list(dict.fromkeys(found))
+
+
+          def film(t):
+           tags=' '.join(t.get(k,'') for k in ('trackName','collectionName','primaryGenreName'))
+           if re.search(foreign,tags) or re.search(blocked,tags):return False
+           if re.search(r'(?i)\b(web series|original series|short film|television|tv show|podcast|single track cover|trailer|teaser|instrumental|motion poster|dialogue|background music|reality show|music video|live performance|fan song|serial|documentary|original score)\b',tags):return False
+           return bool(re.search(r"""(?i)\b(?:motion picture|film|movie|cinema) soundtrack\b|\boriginal soundtrack\b|[(\[]from\s+["“']""",tags))
+          def write(path):
+           Path(path).write_text(json.dumps(dict(language=lang,room=ROOMS[lang][0],sourceCount=len(ids),songs=rows_out,songCount=len(rows_out)),ensure_ascii=False))
+
+          def album_audio(t):
+           title=clean(t['trackName'])
+           album=film_name(t['collectionName'])
+           choices=set()
+           for num,q in enumerate(dict.fromkeys([t['collectionName']+' '+lang,album+' '+lang])):
+            result=yt('search','album_'+str(t.get('collectionId',t['trackId']))+'_'+str(num),query=q,params='EgWKAQIYAWoKEAkQChAFEAMQBA==')
+            for r,c in rows(result):
+             bid=r.get('navigationEndpoint',{}).get('browseEndpoint',{}).get('browseId','')
+             if not bid.startswith('MPREb_') or len(c)<2 or not c[1].startswith(('Single','EP','Album')):continue
+             if re.search(foreign,c[0]) or re.search(blocked,c[0]):continue
+             if norm(c[0]) not in (norm(album),norm(title)):continue
+             if norm(c[0])!=norm(album) and norm(album) not in norm(c[0].replace('From','')) and norm(album) not in ''.join(x for x in c[0].casefold() if x.isalnum()):
+              continue
+             for row,cols in rows(yt('browse','browse_'+bid,browseId=bid)):
+              if norm(cols[0])!=norm(title) or re.search(foreign,' '.join(cols)):continue
+              if not credits_match(t['artistName'],' '.join(c[1:]+cols[1:])):continue
+              vid=audio_id(row)
+              if vid:choices.add(vid)
+            if choices:break
+           if len(choices)==1:return dict(id=choices.pop())
+
+          '''
+          Path('matcher.py').write_text(source)
+          exec(source)
+          page=subprocess.check_output(['curl','-fsSL','--max-time','35','--retry','2','--user-agent','Mozilla/5.0',ROOMS[lang][0]]).decode('utf-8','replace')
+          ids=playlist_ids(page)
+          room_songs=set(ids)
+          if not ids:raise SystemExit('Missing Best New Songs')
+          tracks={}
+          def lookup(batch):
+           key='metadata_'+','.join(batch)
+           data=get(key,'https://itunes.apple.com/lookup?'+urlencode(dict(country='IN',id=','.join(batch),entity='song',limit=200)))
+           for t in data.get('results',[]):
+            if t.get('kind')=='song' and str(t.get('trackId')) in room_songs:tracks[str(t['trackId'])]=t
+          for n in range(0,len(ids),20):lookup(ids[n:n+20])
+          for i in ids:
+           if i not in tracks:lookup([i])
+          if len(tracks)!=len(ids):raise SystemExit(f'Incomplete metadata {len(tracks)}/{len(ids)}')
+          rows_out=[]
+          for n,i in enumerate(ids,1):
+           t=tracks[i]
+           eligible=film(t)
+           print(n,t['trackName'],t.get('collectionName'),eligible,flush=True)
+           if not eligible:continue
+           rows_out.append(dict(appleId=i,rank=n,title=clean(t['trackName']) or t['trackName'],artist=t['artistName'],album=film_name(t['collectionName']),releaseDate=t['releaseDate'][:10],language=lang,artworkUrl=t['artworkUrl100'].replace('100x100bb','600x600bb'),audio=False))
+          if not rows_out:raise SystemExit('No film picks')
+          write('picks.json')
+          Path('tracks.json').write_text(json.dumps(tracks))
+
+      - name: Verify audio matches
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+          exec(Path('matcher.py').read_text())
+          tracks=json.loads(Path('tracks.json').read_text())
+          room_songs=set(tracks)
+          ids=list(tracks)
+          rows_out=json.loads(Path('picks.json').read_text())['songs']
+          seen=set()
+          kept=[]
+          for row in rows_out:
+           t=tracks[row['appleId']]
+           result=audio_song(t)
+           if result and result['id'] in seen:continue
+           kept.append(row)
+           if result:
+            row.update(id=result['id'],audio=True)
+            seen.add(result['id'])
+           print(row['rank'],row['title'],row['audio'],flush=True)
+          rows_out=kept
+          print('Source',len(ids),'films',len(rows_out),'audio',len(seen))
+          if not seen:raise SystemExit('Audio lookup unavailable')
+          write('regional_releases.json')
+
+      - name: Validate snapshot
+        shell: python
+        run: |
+          import json, os, re
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          p=Path("regional_releases.json")
+          d=json.loads(p.read_text())
+          assert d["language"]==os.environ["RELEASE_LANGUAGE"]
+          items=d["songs"]
+          assert 0<len(items)==d["songCount"]<=2000 and p.stat().st_size<2097152
+          for item in items:
+              assert item["language"]==d["language"] and item["title"].strip()
+              url=urlsplit(item["artworkUrl"])
+              assert url.scheme=="https" and url.hostname.endswith(".mzstatic.com")
+              if "songs"=="albums":
+                  assert re.fullmatch(r"MPREb_[A-Za-z0-9_-]+",item["id"])
+              elif item["audio"]:
+                  assert re.fullmatch(r"[A-Za-z0-9_-]{11}",item["id"])
+          p.rename(d["language"].lower()+".json")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: radar-${{ matrix.slug }}
+          path: ${{ matrix.slug }}.json
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    if: always() && !cancelled() && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: radar-*
+          path: incoming
+          merge-multiple: true
+      - name: Publish verified snapshots and preserve missing languages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p feeds/radar
+          for lang in telugu tamil hindi; do
+            file="incoming/$lang.json"
+            if [[ -f "$file" && ! -L "$file" ]]; then
+              cp "$file" "feeds/radar/$lang.json"
+              git add -- "feeds/radar/$lang.json"
+            fi
+          done
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh radar feeds'
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then exit 0; fi
+            sleep 3
+          done
+          exit 1
