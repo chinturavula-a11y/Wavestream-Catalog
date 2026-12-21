@@ -1,0 +1,540 @@
+name: Wavestream regional release catalog
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/update_regional_catalog.yml]
+  schedule:
+    - cron: '37 */6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: regional-release-index
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: Telugu
+            slug: telugu
+          - language: Tamil
+            slug: tamil
+          - language: Hindi
+            slug: hindi
+    env:
+      RELEASE_LANGUAGE: ${{ matrix.language }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check soundtracks and individual audio tracks
+        shell: python
+        run: |
+          import json,re,time,subprocess,unicodedata,os
+          from pathlib import Path
+          from datetime import date,datetime
+          from zoneinfo import ZoneInfo
+          from urllib.parse import urlencode
+          from collections import Counter
+          from datetime import timedelta
+          import io,zipfile,html
+          lang=os.environ["RELEASE_LANGUAGE"]
+          today=datetime.now(ZoneInfo('Asia/Kolkata')).date()
+          try: start=today.replace(year=today.year-1)
+          except ValueError:start=today.replace(year=today.year-1,day=28)
+          terms_by_lang={
+           'Telugu':'Telugu|Telugu Original Motion Picture Soundtrack|Thaman S|Devi Sri Prasad|Anirudh Ravichander|G. V. Prakash Kumar|Bheems Ceciroleo|Hesham Abdul Wahab|Mickey J Meyer|Sricharan Pakala|Jakes Bejoy|A R Rahman|M M Keeravani|Vishal Chandrashekhar|Sai Abhyankkar|Santhosh Narayanan|Vijay Bulganin|Aditya Music Telugu|Lahari Telugu|Sony Music Telugu|Saregama Telugu|T Series Telugu|Telugu Movie Soundtrack|Telugu movie single',
+           'Tamil':'Tamil|Tamil Original Motion Picture Soundtrack|Anirudh Ravichander|A R Rahman|G V Prakash Kumar|Yuvan Shankar Raja|Harris Jayaraj|Santhosh Narayanan|Sai Abhyankkar|Sam C S|D Imman|Hiphop Tamizha|Vishal Chandrashekhar|Sean Roldan|Justin Prabhakaran|Nivas K Prasanna|Leon James|Think Music Tamil|Sony Music Tamil|Saregama Tamil|Tamil movie soundtrack|Tamil movie single',
+           'Hindi':'Hindi|Bollywood|Hindi Original Motion Picture Soundtrack|Pritam|A R Rahman|Amit Trivedi|Vishal Sheykhar|Sachin Jigar|Tanishk Bagchi|Shankar Ehsaan Loy|Clinton Cerejo|Sanjay Leela Bhansali|Ajay Atul|Mithoon|Vishal Mishra|Javed Mohsin|T Series Bollywood|Zee Music Company|Sony Music India|Saregama Hindi|Hindi movie soundtrack|Bollywood movie single'
+          }
+          extra={
+           'Telugu':'Suresh Bobbili|Ravi Basrur|Ajaneesh Loknath|Kaala Bhairava|Gopi Sundar|Radhan|Chaitan Bharadwaj|Yuvan Shankar Raja|Harris Jayaraj|Sam C S|Mark K Robin|Prashanth R Vihari|Zee Music Telugu|Tips Telugu|Telugu film singles',
+           'Tamil':'Ilaiyaraaja|Vijay Antony|Gopi Sundar|Dharan Kumar|Siddhu Kumar|Karthik Raja|Yuvan|Lahari Tamil|T Series Tamil|Tips Tamil|Tamil film singles',
+           'Hindi':'Arijit Singh|Vishal Dadlani|Jubin Nautiyal|Amaal Mallik|Sachet Parampara|Gulraj Singh|Karan Aujla|Sohail Sen|Himesh Reshammiya|Tips Music|Panorama Music|Zee Music Hindi|Hindi film singles'
+          }
+          terms=list(dict.fromkeys((terms_by_lang[lang]+'|'+extra[lang]+'|'+lang+' soundtrack '+str(today.year)+'|'+lang+' movie songs '+str(today.year)).split('|')))
+
+
+          # Preserve verified releases between refreshes. Never replace a full catalog with a narrow result set.
+          seed_telugu=[{'id': 'MPREb_bx96kNHxcaK', 'title': 'Vrushakarma', 'composer': 'B. Ajaneesh Loknath', 'releaseDate': '2026-12-04', 'language': 'Telugu', 'trackCount': 4, 'matched': 4, 'itunesId': 6842908600, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/02/a4/12/02a4121d-a219-0e8f-3459-6c00fcbf54a2/8903431225382_cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_DJSxyr4jZPd', 'title': 'O.M: Operation Mole', 'composer': 'Sai Abhyankkar', 'releaseDate': '2026-12-04', 'language': 'Telugu', 'trackCount': 18, 'matched': 18, 'itunesId': 6842885793, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/62/fe/58/62fe58e2-3dbe-6b37-3fd6-7358709b9fcd/5021732421302.jpg/600x600bb.jpg'}, {'id': 'MPREb_0lWMfEqyhkF', 'title': 'Bhogi', 'composer': 'Bheems Ceciroleo', 'releaseDate': '2026-11-27', 'language': 'Telugu', 'trackCount': 5, 'matched': 5, 'itunesId': 6844269239, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/88/32/26/8832265a-eddd-4f97-b785-d0866dbebeb2/cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_QKVwG92Wo4e', 'title': 'Aakasamlo Oka Tara', 'composer': 'G.V. Prakash Kumar', 'releaseDate': '2026-11-21', 'language': 'Telugu', 'trackCount': 9, 'matched': 9, 'itunesId': 6837899977, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/e2/cc/28/e2cc28f1-64dd-bf47-7b04-7ac0d1570c08/8903431210869_cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_JpEwgSZ1DGO', 'title': 'Itllu Arjuna', 'composer': 'S.S. Thaman', 'releaseDate': '2026-11-12', 'language': 'Telugu', 'trackCount': 7, 'matched': 7, 'itunesId': 6833820912, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/75/76/90/75769099-e111-feae-1eb1-fe068b39cf5c/8903431198303_cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_0ZOAIqXPydF', 'title': 'Scene', 'composer': 'Sushin Shyam', 'releaseDate': '2026-11-10', 'language': 'Telugu', 'trackCount': 17, 'matched': 17, 'itunesId': 6832882464, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/68/16/74/6816748b-027e-12a1-d5f5-a6bf35a52886/196874982587.jpg/600x600bb.jpg'}, {'id': 'MPREb_42MSCUyU8BD', 'title': 'Crazy Kalyanam', 'composer': 'Suresh Bobbili', 'releaseDate': '2026-10-31', 'language': 'Telugu', 'trackCount': 7, 'matched': 7, 'itunesId': 6829158213, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/24/7d/a6/247da62c-6fbf-2e20-cfc3-660745b17332/cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_QxDxRH41FYI', 'title': 'Dorothy', 'composer': 'Ilaiyaraaja', 'releaseDate': '2026-10-23', 'language': 'Telugu', 'trackCount': 5, 'matched': 5, 'itunesId': 6827464146, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/79/c0/3b/79c03bea-c027-3240-d1ab-f56cf615fa04/196874931226.jpg/600x600bb.jpg'}, {'id': 'MPREb_sESnwzxrayf', 'title': 'Jailer 2', 'composer': 'Anirudh Ravichander', 'releaseDate': '2026-10-13', 'language': 'Telugu', 'trackCount': 12, 'matched': 12, 'itunesId': 6822181956, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/73/50/d6/7350d69a-46c6-a863-20c8-6e0b89d22d59/885288865097.jpg/600x600bb.jpg'}, {'id': 'MPREb_2O8IqDUO1Jy', 'title': 'Don’T Trouble The Trouble', 'composer': 'Kaala Bhairava', 'releaseDate': '2026-10-03', 'language': 'Telugu', 'trackCount': 6, 'matched': 6, 'itunesId': 6818863441, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/b6/49/20/b6492031-302d-2815-f9af-b0db7ace52c8/8905750055930.jpg/600x600bb.jpg'}, {'id': 'MPREb_gwfCYEba4gF', 'title': 'The Paradise', 'composer': 'Anirudh Ravichander', 'releaseDate': '2026-09-23', 'language': 'Telugu', 'trackCount': 12, 'matched': 9, 'itunesId': 6816025137, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/c5/07/f0/c507f090-239d-86a2-59fa-c8dd9cff6f25/885288703719.jpg/600x600bb.jpg'}, {'id': 'MPREb_tzCEk9CE6oK', 'title': 'Mandaadi', 'composer': 'G.V. Prakash Kumar', 'releaseDate': '2026-08-31', 'language': 'Telugu', 'trackCount': 4, 'matched': 4, 'itunesId': 6806314647, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/8f/3d/7c/8f3d7c15-6eec-b89a-89eb-f9fa0534d858/1200214986926.jpg/600x600bb.jpg'}, {'id': 'MPREb_c44Plid4KsB', 'title': 'Bethlehem Kudumba Unit', 'composer': 'Vishnu Vijay', 'releaseDate': '2026-08-27', 'language': 'Telugu', 'trackCount': 9, 'matched': 9, 'itunesId': 6807404014, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/a2/22/07/a2220723-608f-bb85-e56a-10f55d4b5c90/1200220042340.jpg/600x600bb.jpg'}, {'id': 'MPREb_jDYmZxRYozs', 'title': 'Irumudi', 'composer': 'G.V. Prakash Kumar', 'releaseDate': '2026-08-20', 'language': 'Telugu', 'trackCount': 5, 'matched': 4, 'itunesId': 6803802219, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/16/93/6e/16936e95-0ff1-18f4-f29a-0c31f765b2c2/8903431205919_cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_uVQECNANSXw', 'title': 'DC', 'composer': 'Anirudh Ravichander', 'releaseDate': '2026-07-24', 'language': 'Telugu', 'trackCount': 15, 'matched': 15, 'itunesId': 6798138182, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/0d/f0/1a/0df01a3c-030d-aa0a-8008-62a0d352a86e/885288249965.jpg/600x600bb.jpg'}, {'id': 'MPREb_e33zluvtD92', 'title': 'Lenin', 'composer': 'S.S. Thaman', 'releaseDate': '2026-07-10', 'language': 'Telugu', 'trackCount': 8, 'matched': 6, 'itunesId': 6789607356, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/30/c3/9c/30c39c32-ecd4-60cd-993d-3aed229df575/8903431171863_cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_H1OckN7OJpw', 'title': 'Maa Inti Bangaaram', 'composer': 'Santhosh Narayanan', 'releaseDate': '2026-06-20', 'language': 'Telugu', 'trackCount': 9, 'matched': 9, 'itunesId': 6782492901, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/de/ab/49/deab4933-d662-1953-91cf-3759a8c3ac56/cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_8Rr1ROW5ShZ', 'title': 'VeeraBhadrudu', 'composer': 'Sai Abhyankkar', 'releaseDate': '2026-06-10', 'language': 'Telugu', 'trackCount': 8, 'matched': 8, 'itunesId': 6778734557, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/29/b3/80/29b380c9-28f7-929b-4991-1544b9ceb9d3/ticket.wwkhdhbg.jpg/600x600bb.jpg'}, {'id': 'MPREb_9215kuFUG8U', 'title': 'Kattalan', 'composer': 'Ravi Basrur', 'releaseDate': '2026-05-29', 'language': 'Telugu', 'trackCount': 7, 'matched': 7, 'itunesId': 6774918291, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/f3/4d/a7/f34da780-5929-8a13-fb68-feda2ec124de/8903431184573_cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_WXVsqSZH1Jd', 'title': 'Peddi', 'composer': 'A.R. Rahman', 'releaseDate': '2026-05-28', 'language': 'Telugu', 'trackCount': 5, 'matched': 4, 'itunesId': 6774104079, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/55/36/4f/55364f82-ce0b-eff7-83ee-e8542ca4c119/8903431148698_cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_14KW8gPV7IK', 'title': 'Vishnu Vinyasam', 'composer': 'Radhan', 'releaseDate': '2026-04-24', 'language': 'Telugu', 'trackCount': 5, 'matched': 5, 'itunesId': 1895465571, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/d9/44/9c/d9449c97-2e5d-d55b-129e-f9bb54d051a0/820233158893.jpg/600x600bb.jpg'}, {'id': 'MPREb_kdthjEogxav', 'title': 'Youth', 'composer': 'Various Artists', 'releaseDate': '2026-04-15', 'language': 'Telugu', 'trackCount': 9, 'matched': 9, 'itunesId': 1894196756, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/1d/07/0e/1d070ef0-4ed3-4710-5941-e88f2f68a720/8718521165246.jpg/600x600bb.jpg'}, {'id': 'MPREb_boy4j6t4DP3', 'title': 'Dacoit', 'composer': 'Bheems Ceciroleo', 'releaseDate': '2026-04-07', 'language': 'Telugu', 'trackCount': 5, 'matched': 5, 'itunesId': 1891651626, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/95/0b/69/950b69de-3d19-c796-a8a1-9a72f10fb5b6/196874294789.jpg/600x600bb.jpg'}, {'id': 'MPREb_3CYY1FyaNeM', 'title': 'Nawabs Cafe', 'composer': 'Prashanth R Vihari', 'releaseDate': '2026-03-27', 'language': 'Telugu', 'trackCount': 5, 'matched': 5, 'itunesId': 1888543802, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/cb/3d/51/cb3d517b-c02c-c7b7-b030-c979dc65ac16/8909561431846.jpg/600x600bb.jpg'}, {'id': 'MPREb_nbqv1mq7RLT', 'title': 'The Great Pre-Wedding Show', 'composer': 'Suresh Bobbili', 'releaseDate': '2026-01-19', 'language': 'Telugu', 'trackCount': 30, 'matched': 30, 'itunesId': 1871452519, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/c3/13/f7/c313f768-cd7a-de12-64c0-4bc6d898e754/8903431171849_cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_4FnF7OMulW2', 'title': 'Mana Shankaravaraprasad Garu - Pandagaki Vasthunnaru', 'composer': 'Bheems Ceciroleo', 'releaseDate': '2026-01-11', 'language': 'Telugu', 'trackCount': 4, 'matched': 4, 'itunesId': 1868349837, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/1e/43/5d/1e435d83-8602-ade1-b25b-65172b3d1d7a/8903431133892_cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_1AJ3gUwRzUf', 'title': 'The Rajasaab', 'composer': 'S.S. Thaman', 'releaseDate': '2026-01-09', 'language': 'Telugu', 'trackCount': 5, 'matched': 5, 'itunesId': 1867771887, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/81/62/81/8162811b-0876-2871-b9b3-b8664ec8890f/8903431157119_cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_h1Fowf7zYpo', 'title': 'Dhandoraa', 'composer': 'Mark K. Robin', 'releaseDate': '2025-12-27', 'language': 'Telugu', 'trackCount': 4, 'matched': 4, 'itunesId': 1864857811, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/09/02/e6/0902e61b-f29e-19da-9a68-0f9a7031f1d0/8903431146137_cover.jpg/600x600bb.jpg'}, {'id': 'MPREb_lMdhZ8mDvH9', 'title': 'Champion', 'composer': 'Mickey J Meyer', 'releaseDate': '2025-12-24', 'language': 'Telugu', 'trackCount': 4, 'matched': 4, 'itunesId': 1863933951, 'artworkUrl': 'https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/5d/90/bb/5d90bb56-cf3b-2c87-d614-2aa43d7e8815/196873989945.jpg/600x600bb.jpg'}]
+          last={}
+          errors=[]
+
+          def get(key,url,data=None):
+           p=Path('tmp')/(key if len(key.encode())<200 else 'cache_'+__import__('hashlib').sha256(key.encode()).hexdigest())
+           p.parent.mkdir(exist_ok=True)
+           if p.exists():return json.loads(p.read_text())
+           for i in range(2):
+            k=data is None
+            time.sleep(max(0,last.get(k,0)+(3.25 if k else 1.1)-time.monotonic()))
+            last[k]=time.monotonic()
+            try:
+             out=subprocess.check_output(['curl','-fsS','--max-time','18',url]+([] if k else ['-H','Content-Type: application/json','--data',json.dumps(data)]))
+             result=json.loads(out)
+             if ('results' if k else 'contents') not in result:raise ValueError(key)
+             p.write_bytes(out)
+             return result
+            except Exception as e:print('retry',key,type(e).__name__,flush=True)
+           errors.append(key)
+           return {}
+          album_order={}
+          song_order={}
+          editorial_keys={}
+          room_songs=set()
+          def search():
+           direct=room_album_ids()
+           album_order.update({v:i for i,v in enumerate(direct)})
+           # Album room is the primary discovery input. Search labels/composers to cover albums
+           # older than the current curated shelf, retaining previously verified yearly catalog.
+           for n in range(0,len(direct),20):
+            ids=','.join(direct[n:n+20])
+            data=get('albums_room_'+str(n),'https://itunes.apple.com/lookup?'+urlencode(dict(country='IN',id=ids,entity='album',limit=200)))
+            print('New Releases room album metadata',len(data.get('results',[])),flush=True)
+           for term in terms:
+            data=get('albums_'+term,'https://itunes.apple.com/search?'+urlencode(dict(country='IN',term=term,entity='album',limit=200)))
+            print(term,len(data.get('results',[])),flush=True)
+
+          markers={'Telugu':r'(?i)\btelugu\b|[ఀ-౿]','Tamil':r'(?i)\btamil\b|[஀-௿]','Hindi':r'(?i)\b(hindi|bollywood)\b|[ऀ-ॿ]'}
+          te=markers[lang]
+          foreign='|'.join('(?:'+v.replace('(?i)','')+')' for k,v in markers.items() if k!=lang)+r'|\b(malayalam|kannada|punjabi|marathi|bengali|english|odia|multilingual|bhojpuri|gujarati)\b|[ಀ-ൿ]'
+          foreign='(?i)'+foreign
+          blocked=r'(?i)\b(remix\w*|folk|devotional|worship|bhajan|cover\w*|reissue|remaster\w*|re-release|private|hits|jukebox|compilation|tribute|karaoke|indie|independent|short film|series|lofi|unofficial|fan made|deluxe|background score|bgm|dialogues?)\b'
+          film_evidence=r'(?i)(motion picture|original film|original movie|original) soundtrack|\(from [“"\']'
+          def film_name(t):
+           m=re.search(r'(?i)\(from [“"\']([^”"\']+)',t)
+           return m.group(1) if m else clean(t)
+          def clean(t):
+           return re.sub(r'(?i)\s*(?:[(\[][^)\]]*(?:soundtrack|telugu|tamil|hindi|from [“"\'])[^)\]]*[)\]]|[- ]+(?:telugu|tamil|hindi|ep|ost|single)\b)','',t).strip(' -')
+          def norm(t):
+           t=re.sub(r'(?i) vocals\)',')',t)
+           return ''.join(c for c in unicodedata.normalize('NFC',clean(t).casefold()) if unicodedata.category(c)[0] in 'LMN')
+          def header(x):
+           name=x['collectionName']
+           d=x['releaseDate'][:10]
+           if not str(start)<=d<=str(today) or x['trackCount']<1:return 'date'
+           if re.search(foreign,name+' '+x.get('primaryGenreName','')) or re.search(blocked,name):return 'language or excluded'
+           if not re.search(film_evidence,name):return 'no film evidence'
+           if any(int(y)<int(d[:4])-1 for y in re.findall(r'\b(?:19|20)\d\d\b',x.get('copyright',''))):return 'old copyright'
+          def yt(path,key,**kw):
+           return get(key,'https://music.youtube.com/youtubei/v1/'+path+'?prettyPrint=false',dict(context=dict(client=dict(clientName='WEB_REMIX',clientVersion='1.20261201.01.00',gl='IN',hl='en')),**kw))
+          def rows(o):
+           if isinstance(o,list):
+            for v in o:yield from rows(v)
+           elif isinstance(o,dict):
+            if 'musicShelfRenderer' in o:
+             for el in o['musicShelfRenderer'].get('contents',[]):
+              r=el.get('musicResponsiveListItemRenderer',{})
+              cols=[''.join(a['text'] for a in c['musicResponsiveListItemFlexColumnRenderer']['text'].get('runs',[])) for c in r.get('flexColumns',[])]
+              if cols:yield r,cols
+            else:
+             for v in o.values():yield from rows(v)
+          def match(x,songs):
+           name=clean(x['collectionName'])
+           cid=x['collectionId']
+           expected={norm(t['trackName']) for t in songs}-{''}
+           credits=re.split(', | & ',x['artistName'])
+           composer=next((a for a in credits if norm(a) in {norm(c) for c in terms}),credits[0])
+           results=[yt('search','q'+str(cid),query=name+' '+lang,params='EgWKAQIYAWoKEAkQChAFEAMQBA==')]
+           if not any(norm(c[0])==norm(name) for r,c in rows(results[0]) if c):
+            results.append(yt('search','qartist'+str(cid),query=name+' '+credits[0]+' '+lang,params='EgWKAQIYAWoKEAkQChAFEAMQBA=='))
+           for r,cols in rows(results):
+            bid=r.get('navigationEndpoint',{}).get('browseEndpoint',{}).get('browseId','')
+            if len(cols)<2 or not cols[1].startswith(('Album','EP','Single')) or not bid.startswith('MPREb_') or norm(cols[0])!=norm(name) or re.search(foreign,cols[0]) or re.search(blocked,cols[0]):continue
+            if any(int(y)<start.year or int(y)>today.year for y in re.findall(r'\b(?:19|20)\d\d\b',' '.join(cols[1:]))):continue
+            page=yt('browse','b'+bid,browseId=bid)
+            # Browse only official catalogue album/EP/single pages; reject video types.
+            tracks={}
+            for t,c in rows(page):
+             vid=t.get('playlistItemData',{}).get('videoId','')
+             if not re.fullmatch(r'[A-Za-z0-9_-]{11}',vid):continue
+             types=re.findall(r'MUSIC_VIDEO_TYPE_[A-Z_]+',json.dumps(t))
+             if any(v!='MUSIC_VIDEO_TYPE_ATV' for v in types):continue
+             tracks[vid]=c[0]
+            if not tracks or abs(len(tracks)-len(songs))>2 or any(re.search(foreign,t) or re.search(blocked,t) for t in tracks.values()):continue
+            overlap=len(expected & {norm(t) for t in tracks.values()})
+            if overlap<min(2,len(songs)) or overlap<0.6*len(songs):continue
+            if not re.search(te,cols[0]+' '+' '.join(tracks.values())) and overlap<0.8*len(songs):continue
+            if composer=='Various Artists': composer=next((a for a in terms[2:] if norm(a) in norm(' '.join(cols[1:]))),composer)
+            art=x['artworkUrl100'].replace('100x100bb','600x600bb')
+            album=dict(id=bid,title=film_name(x['collectionName']),composer=composer,releaseDate=x['releaseDate'][:10],language=lang,trackCount=len(tracks),matched=overlap,itunesId=cid,artworkUrl=art)
+            matched=[]
+            for track in songs:
+             # Never substitute an album date for an absent individual track date.
+             date=track.get('releaseDate','')[:10]
+             if not re.fullmatch(r'\d{4}-\d{2}-\d{2}',date) or date>str(today):continue
+             try: __import__('datetime').date.fromisoformat(date)
+             except ValueError:continue
+             ids=[v for v,n in tracks.items() if norm(n)==norm(track['trackName'])]
+             if len(ids)!=1:continue
+             matched.append(dict(id=ids[0],title=clean(track['trackName']),artist=track.get('artistName') or composer,album=album['title'],releaseDate=date,language=lang,audio=True,artworkUrl=art))
+            return album,matched
+
+          def recent(date):
+           try:return today-timedelta(days=29)<=__import__('datetime').date.fromisoformat(date)<=today
+           except (TypeError,ValueError):return False
+
+          def song_ok(t):
+           if t.get('kind')!='song' or not recent(t.get('releaseDate','')[:10]):return False
+           title=t.get('trackName','')
+           album=t.get('collectionName','')
+           tags=title+' '+album+' '+t.get('primaryGenreName','')
+           if re.search(foreign,tags) or re.search(blocked,tags):return False
+           if not re.search(te,tags) and str(t.get('trackId')) not in room_songs:return False
+           if not re.search(film_evidence,album+' '+title):return False
+           if re.search(r'(?i)\b(theme|score|motion poster|instrumental|trailer|teaser|bgm|background music|dialogue|reprise)\b',title):return False
+           return bool(t.get('trackId') and t.get('artistName') and t.get('artworkUrl100'))
+
+          def credits_match(artist,byline):
+           aa=[norm(x) for x in re.split(r',| & | feat\.? | and ',artist,flags=re.I)]
+           by=norm(byline)
+           return any(len(x)>=4 and x in by for x in aa)
+
+          def audio_id(r):
+           # Inspect only playback endpoints belonging to this row, excluding menu alternatives.
+           main=r.get('playlistItemData',{}).get('videoId')
+           play=r.get('overlay',{}).get('musicItemThumbnailOverlayRenderer',{}).get('content',{}).get('musicPlayButtonRenderer',{})
+           endpoints=[r.get('navigationEndpoint',{}),play.get('playNavigationEndpoint',{})]
+           for col in r.get('flexColumns',[])[:1]:
+            endpoints.extend(run.get('navigationEndpoint',{}) for run in col['musicResponsiveListItemFlexColumnRenderer']['text'].get('runs',[]))
+           ids=set()
+           for endpoint in endpoints:
+            watch=endpoint.get('watchEndpoint',{})
+            vid=watch.get('videoId','')
+            if not re.fullmatch(r'[A-Za-z0-9_-]{11}',vid) or (main and vid!=main):continue
+            kind=watch.get('watchEndpointMusicSupportedConfigs',{}).get('watchEndpointMusicConfig',{}).get('musicVideoType')
+            if kind and kind!='MUSIC_VIDEO_TYPE_ATV':return None
+            if kind:ids.add(vid)
+           return next(iter(ids)) if len(ids)==1 else None
+
+          def audio_song(t):
+           title=clean(t['trackName'])
+           album=film_name(t.get('collectionName',''))
+           artist=t['artistName']
+           # Search music catalogue Songs, not video results; confirm title, film or artist identity.
+           queries=[title+' '+album+' '+lang,title+' '+artist+' '+lang]
+           if str(t['trackId']) in room_songs:
+            queries.extend([t['trackName'],title+' '+artist.split(',')[0]])
+           for index,q in enumerate(dict.fromkeys(queries)):
+            key='songq'+str(t['trackId'])+'_'+str(index)
+            result=yt('search',key,query=q,params='EgWKAQIIAWoKEAkQChAFEAMQBA==')
+            matches={}
+            for r,c in rows(result):
+             if len(c)<2 or norm(c[0])!=norm(title):continue
+             by=' '.join(c[1:])
+             if re.search(foreign,c[0]+' '+by) or re.search(blocked,c[0]):continue
+             vid=audio_id(r)
+             if not vid:continue
+             if not credits_match(artist,by):continue
+             # Film evidence on a matching song is stronger than an ambiguous same-name song.
+             confidence=2 if album and len(norm(album))>=3 and norm(album) in norm(by) else 1
+             matches[vid]=confidence
+            if matches:
+             highest=max(matches.values())
+             best=[v for v,c in matches.items() if c==highest]
+             if len(best)==1:
+              return dict(id=best[0],title=title,artist=artist,album=album,releaseDate=t['releaseDate'][:10],language=lang,audio=True,artworkUrl=t['artworkUrl100'].replace('100x100bb','600x600bb'))
+
+          def previous_catalog():
+           path=Path('feeds/albums')/(lang.lower()+'.json')
+           if not path.is_file():return {}
+           data=json.loads(path.read_text())
+           assert data['language']==lang
+           return data
+
+          def merge_albums(*groups):
+           out={}
+           ids=set()
+           for group in groups:
+            for a in group:
+             if a.get('language')!=lang or not str(start)<=a.get('releaseDate','')<=str(today):continue
+             if not re.fullmatch(r'MPREb_[A-Za-z0-9_-]+',a.get('id','')):continue
+             minimum=1 if a.get('edition')=='single' and a.get('trackCount')==1 else 2
+             if a.get('matched',0)<minimum or a.get('trackCount',0)<minimum:continue
+             k=norm(a.get('title',''))
+             if not k or a['id'] in ids:continue
+             old=out.get(k)
+             if old and not (old.get('edition')=='single' and a.get('edition')!='single'):continue
+             ids.add(a['id'])
+             out[k]=a
+           return sorted(out.values(),key=lambda a:a['releaseDate'],reverse=True)
+
+          def add_song(radar,t):
+           if t.get('language')!=lang or not t.get('audio') or not re.fullmatch(r'[A-Za-z0-9_-]{11}',t.get('id','')):return
+           if re.search(r'(?i)\b(theme|score|motion poster|instrumental|trailer|teaser|bgm|background music|dialogue)\b',t.get('title','')):return
+           k=norm(t.get('album',''))+'|'+norm(t.get('title',''))
+           old=radar.get(k)
+           if old is None or t['releaseDate']<old['releaseDate']:radar[k]=t
+
+          ROOMS={
+           'Telugu':('https://music.apple.com/in/room/6503453819','https://music.apple.com/in/room/6503453820'),
+           'Tamil':('https://music.apple.com/in/room/6503398800','https://music.apple.com/in/room/6503398801'),
+           'Hindi':('https://music.apple.com/in/room/6503400181','https://music.apple.com/in/room/6503400182')}
+          def album_ids(document):
+           document=html.unescape(document).replace('\\/','/')
+           ids=list(re.findall(r'/album/[^/"? ]+/([0-9]{6,})',document))
+           def walk(o):
+            if isinstance(o,dict):
+             if o.get('type') in ('albums','album') and str(o.get('id','')).isdigit():ids.append(str(o['id']))
+             if o.get('wrapperType')=='collection' and str(o.get('collectionId','')).isdigit():ids.append(str(o['collectionId']))
+             for v in o.values():walk(v)
+            elif isinstance(o,list):
+             for v in o:walk(v)
+           for script in re.findall(r'<script[^>]*>(.*?)</script>',document,flags=re.S|re.I):
+            try:walk(json.loads(script))
+            except (ValueError,TypeError):pass
+           return list(dict.fromkeys(ids))
+
+          def room_album_ids():
+           url=ROOMS[lang][1]
+           try:
+            page=subprocess.check_output(['curl','-fsSL','--max-time','30','--user-agent','Mozilla/5.0',url]).decode('utf-8','replace')
+            found=album_ids(page)
+            print('New Releases room',url,'album IDs',len(found),flush=True)
+           except Exception as e:
+            print('New Releases room unavailable',type(e).__name__,flush=True);found=[]
+           return found[:300]
+
+          PLAYLISTS={
+           'Telugu':['https://music.apple.com/in/playlist/breaking-telugu/pl.ce898d2419544e36b3583cc8ffc24096','https://music.apple.com/in/playlist/telugu-hits/pl.1be89625ddd94a80a1dff804b41efd63'],
+           'Tamil':['https://music.apple.com/in/playlist/breaking-tamil/pl.9575935a4ed842e0951f6dc29791396b'],
+           'Hindi':['https://music.apple.com/in/playlist/breaking-bollywood/pl.6f200b203e1c4083a80e638d6a20b1c5']}
+          def playlist_ids(document):
+           document=html.unescape(document).replace('\\/','/').replace('\\u0026','&')
+           found=list(re.findall(r'(?:[?&]i=|/song/[^/"? ]+/)([0-9]{6,})',document))
+           def walk(obj):
+            if isinstance(obj,dict):
+             if obj.get('type') in ('songs','song') and str(obj.get('id','')).isdigit():found.append(str(obj['id']))
+             if obj.get('kind')=='song' and str(obj.get('trackId','')).isdigit():found.append(str(obj['trackId']))
+             for k in ('songId','trackId'):
+              if str(obj.get(k,'')).isdigit():found.append(str(obj[k]))
+             for value in obj.values():walk(value)
+            elif isinstance(obj,list):
+             for value in obj:walk(value)
+           for script in re.findall(r'<script[^>]*>(.*?)</script>',document,flags=re.S|re.I):
+            try: walk(json.loads(script))
+            except (ValueError,TypeError):continue
+           return list(dict.fromkeys(found))
+
+          def playlist_tracks():
+           ids={}
+           for url in [ROOMS[lang][0]]+PLAYLISTS[lang]:
+            try:
+             page=subprocess.check_output(['curl','-fsSL','--max-time','30','--user-agent','Mozilla/5.0',url]).decode('utf-8','replace')
+             found=playlist_ids(page)
+             if url==ROOMS[lang][0]:room_songs.update(found)
+             print('Editorial playlist',url,'track IDs',len(found),flush=True)
+             for value in found:ids.setdefault(value,len(ids))
+            except Exception as e:print('Editorial playlist unavailable',type(e).__name__,flush=True)
+           tracks=[]
+           song_order.update(ids)
+           ids=list(ids)[:400]
+           for n in range(0,len(ids),25):
+            batch=','.join(ids[n:n+25])
+            result=get('editorial_lookup_'+str(n),'https://itunes.apple.com/lookup?'+urlencode(dict(country='IN',id=batch,entity='song')))
+            tracks.extend(t for t in result.get('results',[]) if t.get('kind')=='song' and str(t.get('trackId','')) in ids)
+           return sorted(tracks,key=lambda t:song_order[str(t['trackId'])])
+
+          def diverse_songs(songs):
+           first=[];second=[];counts=Counter();seen=set()
+           for t in sorted(sorted(songs,key=lambda x:x['releaseDate'],reverse=True),key=lambda x:editorial_keys.get((norm(x['album']),norm(x['title'])),1000000)):
+            film=norm(t.get('album',''))
+            if not film or t['id'] in seen or counts[film]>=2:continue
+            (first if counts[film]==0 else second).append(t)
+            counts[film]+=1;seen.add(t['id'])
+           return first+second
+
+          def single_edition(t):
+           # Match the actual single album on YouTube Music, not a made-up film album.
+           if not re.search(r'(?i)\bsingle\b',t.get('collectionName','')):return None
+           if not song_ok(t):return None
+           x=dict(collectionName=t['collectionName'],collectionId=t['collectionId'],artistName=t.get('collectionArtistName') or t['artistName'],releaseDate=t['releaseDate'],artworkUrl100=t['artworkUrl100'],trackCount=1)
+           result=match(x,[t])
+           if not result:return None
+           a,tracks=result
+           if a['matched']<1 or a['trackCount']!=1:return None
+           a['edition']='single'
+           return a,tracks
+
+          def discover_singles(candidates,albums,radar):
+           # Songs endpoint covers standalone singles even when the album endpoint cannot match the release.
+           editorial=primary_tracks
+           for t in editorial:
+            if song_ok(t):
+             key=(norm(film_name(t.get('collectionName',''))),norm(t['trackName']))
+             editorial_keys.setdefault(key,song_order[str(t['trackId'])])
+           candidates=list(candidates)+editorial
+           seeds=terms[:]+[a['title']+' '+lang for a in albums[:40]]
+           newest={}
+           for n,q in enumerate(dict.fromkeys(seeds)):
+            data=get('track_search_'+str(n),'https://itunes.apple.com/search?'+urlencode(dict(country='IN',term=q,entity='song',limit=200)))
+            for t in data.get('results',[]):
+             if song_ok(t):newest[t['trackId']]=t
+           for t in candidates:
+            if song_ok(t):newest[t['trackId']]=t
+           print('Independent dated song candidates',len(newest),flush=True)
+           singles={}
+           known={norm(a['title']) for a in albums if a.get('edition')!='single'}
+           for t in sorted(sorted(newest.values(),key=lambda t:t['releaseDate'],reverse=True),key=lambda t:song_order.get(str(t['trackId']),1000000))[:400]:
+            k=norm(film_name(t.get('collectionName','')))+'|'+norm(t['trackName'])
+            old=radar.get(k)
+            film=norm(film_name(t.get('collectionName','')))
+            if film and film not in known and film not in singles:
+             edition=single_edition(t)
+             if edition:
+              a,tracks=edition
+              singles[film]=a
+              for song in tracks:add_song(radar,song)
+            if old and old['releaseDate']<=t['releaseDate'][:10]:continue
+            match_song=audio_song(t)
+            if match_song:add_song(radar,match_song)
+           return len(newest),list(singles.values()),len(editorial)
+
+          def build():
+           allx={x['collectionId']:x for p in Path('tmp').glob('albums_*') for x in json.loads(p.read_text())['results'] if x.get('collectionId') and x.get('wrapperType')=='collection'}
+           reasons=Counter(header(x) for x in allx.values())
+           ids=sorted([i for i,x in allx.items() if not header(x)],key=lambda i:allx[i]['releaseDate'],reverse=True)
+           print(len(allx),reasons,flush=True)
+           out={}
+           radar={}
+           candidates=[]
+           prev=previous_catalog()
+           for t in prev.get('songs',[]):add_song(radar,t)
+           for j in range(0,len(ids),8):
+            batch=ids[j:j+8]
+            def lookup(ids):
+             key=','.join(map(str,ids))
+             return get('l'+key,'https://itunes.apple.com/lookup?id='+key+'&entity=song&country=IN&limit=200').get('results',[])
+            data=lookup(batch)
+            for i in batch:
+             x=allx[i]
+             def songs(d):return [r for r in d if r.get('collectionId')==i and r.get('kind')=='song']
+             ts=songs(data)
+             if len(ts)<x['trackCount']:ts=songs(lookup([i]))
+             candidates.extend(ts)
+             names=[t['trackName'] for t in ts]
+             tags=' '.join(t.get('primaryGenreName','') for t in [x]+ts)+' '+x['collectionName']+' '+' '.join(names)
+             if len(ts)<x['trackCount'] or not re.search(te,tags) or re.search(foreign,tags) or re.search(blocked,tags):
+              reasons['track metadata']+=1
+              continue
+             result=match(x,ts)
+             if result:
+              a,tracks=result
+              if x['trackCount']>=2 and a['matched']>=2 :
+               out.setdefault(norm(a['title']),a)
+              for t in tracks:
+               # Match alternate single/album editions using film + title, and keep earliest observed date.
+               add_song(radar,t)
+             else:reasons['unmatched']+=1
+             print(i,clean(x['collectionName']),bool(result),flush=True)
+           albums=merge_albums(seed_telugu if lang=='Telugu' else [],prev.get('albums',[]),out.values())
+           known_ids=[a['itunesId'] for a in albums if a.get('itunesId') and a['itunesId'] not in allx]
+           for n in range(0,len(known_ids),8):
+            key=','.join(map(str,known_ids[n:n+8]))
+            data=get('known_lookup_'+key,'https://itunes.apple.com/lookup?'+urlencode(dict(id=key,entity='song',country='IN',limit=200)))
+            candidates.extend(t for t in data.get('results',[]) if t.get('kind')=='song')
+           song_candidates,single_albums,editorial_count=discover_singles(candidates,albums,radar)
+           albums=merge_albums(albums,single_albums)
+           albums.sort(key=lambda a:album_order.get(str(a.get('itunesId')),1000000))
+           cutoff=str(today-timedelta(days=29))
+           songlist=sorted((t for t in radar.values() if cutoff<=t['releaseDate']<=str(today)),key=lambda t:t['releaseDate'],reverse=True)
+           unique={t['id']:t for t in reversed(songlist)}
+           songlist=diverse_songs(unique.values())
+           print('Radar output',[(t['title'],t['album']) for t in songlist[:20]],flush=True)
+           Path('candidate.json').write_text(json.dumps(dict(language=lang,editorialOrder=True,count=len(albums),albums=albums,songCount=len(songlist),songs=songlist),ensure_ascii=False))
+           Path('report.json').write_text(json.dumps(dict(bestNewMatches=sum(editorial_keys.get((norm(t['album']),norm(t['title'])),1000000)<len(room_songs) for t in songlist),roomAlbums=len(album_order),matchedRoomAlbums=sum(str(a.get('itunesId')) in album_order for a in albums),matchedEditorialSongs=sum((norm(t['album']),norm(t['title'])) in editorial_keys for t in songlist),raw=len(allx),candidates=len(ids),songCandidates=song_candidates,editorialTracks=editorial_count,previousAlbums=len(prev.get('albums',[])),outputAlbums=len(albums),outputSongs=len(songlist),songFilms=len(set(t['album'] for t in songlist)),latestSong=max((t['releaseDate'] for t in songlist),default=None),errors=errors,excluded={k:v for k,v in reasons.items() if k})))
+          if __name__=='__main__':
+           primary_tracks=playlist_tracks()
+           if not room_songs:raise SystemExit('Best New Songs missing')
+           search()
+           build()
+           if not Path('candidate.json').exists():raise SystemExit(1)
+           data=json.loads(Path('candidate.json').read_text())
+           if not data['songs'] or not album_order or not editorial_keys:raise SystemExit('Missing source data; keep previous catalog')
+           if len(data['albums'])<(len([a for a in seed_telugu if str(start)<=a['releaseDate']<=str(today)]) if lang=='Telugu' else 1):raise SystemExit("Incomplete album catalog")
+           Path('regional_releases.json').write_text(json.dumps(data,ensure_ascii=False))
+
+      - name: Check Release Radar coverage
+        shell: python
+        run: |
+          import json
+          from datetime import date,datetime,timedelta
+          from zoneinfo import ZoneInfo
+          from pathlib import Path
+          data=json.loads(Path("regional_releases.json").read_text())
+          songs=data["songs"]
+          films={t["album"] for t in songs}
+          today=datetime.now(ZoneInfo("Asia/Kolkata")).date()
+          latest=max((date.fromisoformat(t["releaseDate"]) for t in songs),default=date.min)
+          if len(films)<5 or latest<today-timedelta(days=29):
+              raise SystemExit("Release Radar coverage incomplete; retaining last catalog")
+          print("Verified songs",len(songs),"films",len(films),"latest",latest)
+          report=json.loads(Path("report.json").read_text())
+          if not report["matchedRoomAlbums"] or not report["matchedEditorialSongs"]:
+              raise SystemExit("No verified editorial matches; retaining last catalog")
+      - name: Validate snapshot
+        shell: python
+        run: |
+          import json, os, re
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          p=Path("regional_releases.json")
+          d=json.loads(p.read_text())
+          assert d["language"]==os.environ["RELEASE_LANGUAGE"]
+          items=d["albums"]
+          assert 0<len(items)==d["count"]<=2000 and p.stat().st_size<2097152
+          for item in items:
+              assert item["language"]==d["language"] and item["title"].strip()
+              url=urlsplit(item["artworkUrl"])
+              assert url.scheme=="https" and url.hostname.endswith(".mzstatic.com")
+              if "albums"=="albums":
+                  assert re.fullmatch(r"MPREb_[A-Za-z0-9_-]+",item["id"])
+              elif item["audio"]:
+                  assert re.fullmatch(r"[A-Za-z0-9_-]{11}",item["id"])
+          p.rename(d["language"].lower()+".json")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: albums-${{ matrix.slug }}
+          path: ${{ matrix.slug }}.json
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    if: always() && !cancelled() && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: albums-*
+          path: incoming
+          merge-multiple: true
+      - name: Publish verified snapshots and preserve missing languages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p feeds/albums
+          for lang in telugu tamil hindi; do
+            file="incoming/$lang.json"
+            if [[ -f "$file" && ! -L "$file" ]]; then
+              cp "$file" "feeds/albums/$lang.json"
+              git add -- "feeds/albums/$lang.json"
+            fi
+          done
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh albums feeds'
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            if git push origin HEAD:main; then exit 0; fi
+            sleep 3
+          done
+          exit 1
